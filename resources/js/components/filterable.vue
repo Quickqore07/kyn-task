@@ -2,8 +2,8 @@
   <div class="filterable space-y-3">
     <!-- Filters Panel -->
     <Panel padding="none">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-        <div class="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-1">
+        <div v-if="hasFilterGroups" class="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
           <span class="font-medium text-base">{{ title || 'Users' }} match</span>
           <select v-model="query.filter_match" class="filterable-select">
             <option value="and">All</option>
@@ -11,13 +11,14 @@
           </select>
           <span class="hidden sm:inline">of the following:</span>
         </div>
+        <span v-else class="font-medium text-base text-gray-900 dark:text-gray-100">{{ title || 'Users' }}</span>
         <div class="flex items-center gap-2">
           <slot name="extra"></slot>
         </div>
       </div>
 
       <!-- Filter Rows -->
-      <div class="space-y-3">
+      <div v-if="hasFilterGroups" class="space-y-3">
         <div v-for="(filter, index) in filterCandidates" :key="index"
           class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-start gap-2">
           <!-- Column Select -->
@@ -170,7 +171,7 @@
       </div>
 
       <!-- Filter Controls -->
-      <div v-if="appliedFilters.length > 0 || filterCandidates.length > 0"
+      <div v-if="hasFilterGroups && (appliedFilters.length > 0 || filterCandidates.length > 0)"
         class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mt-3 pt-3 border-t border-gray-200 dark:border-gray-700">
         <div class="flex flex-wrap items-center gap-2">
           <Button @click="addFilter" :disabled="loading" variant="secondary" size="xs" :icon-left="'plus'" icon-size="xs">
@@ -187,6 +188,8 @@
         </Button>
       </div>
     </Panel>
+
+    <slot name="advanced-filters"></slot>
 
     <!-- Sorting and Controls -->
     <Panel>
@@ -368,6 +371,8 @@ const sortableColumns = computed(() => {
   })
 })
 
+const hasFilterGroups = computed(() => props.filterGroups.length > 0)
+
 // Methods
 const onColumnSelect = (filter, index, event) => {
   const value = event.target.value
@@ -515,6 +520,10 @@ const getOperators = (column) => {
 }
 
 const addFilter = () => {
+  if (!hasFilterGroups.value) {
+    return
+  }
+
   filterCandidates.value.push({
     column: '',
     columnObj: null,
@@ -528,7 +537,7 @@ const addFilter = () => {
 
 const removeFilter = (index) => {
   filterCandidates.value.splice(index, 1)
-  if (filterCandidates.value.length === 0) {
+  if (filterCandidates.value.length === 0 && hasFilterGroups.value) {
     addFilter()
   }
 }
@@ -545,7 +554,9 @@ const resetFilters = () => {
   filterCandidates.value = []
   query.value.page = 1
   clearFiltersFromStorage()
-  addFilter()
+  if (hasFilterGroups.value) {
+    addFilter()
+  }
   fetch()
 }
 
@@ -565,9 +576,13 @@ const buildQuery = () => {
       params[`f[${index}][column]`] = filter.columnObj.name || filter.columnObj.value
       params[`f[${index}][operator]`] = filter.operatorObj.name
 
-      // For lookup and lookup_only types, extract the ID from the selected object
+      // For lookup types, extract ID(s) from selected object(s)
       if ((filter.operatorObj.component === 'lookup' || filter.operatorObj.component === 'lookup_only') && filter.query_1 && typeof filter.query_1 === 'object') {
-        params[`f[${index}][query_1]`] = filter.query_1.id
+        if (Array.isArray(filter.query_1)) {
+          params[`f[${index}][query_1]`] = filter.query_1.map((item) => item.id).join(',,')
+        } else {
+          params[`f[${index}][query_1]`] = filter.query_1.id
+        }
       } else {
         params[`f[${index}][query_1]`] = filter.query_1
       }
@@ -797,7 +812,7 @@ onMounted(() => {
   restoreFiltersFromStorage()
   
   // Add a filter if none exist
-  if (filterCandidates.value.length === 0) {
+  if (filterCandidates.value.length === 0 && hasFilterGroups.value) {
     addFilter()
   }
   
@@ -810,6 +825,28 @@ onUnmounted(() => {
   }
 })
 
+const applyQuickFilters = (quickFilters, columnsToReplace = []) => {
+  const replaceColumns = new Set(columnsToReplace)
+  const remaining = appliedFilters.value.filter(
+    (filter) => !replaceColumns.has(filter.columnObj?.name)
+  )
+
+  appliedFilters.value = [...remaining, ...quickFilters]
+  filterCandidates.value = JSON.parse(JSON.stringify(appliedFilters.value))
+
+  if (filterCandidates.value.length === 0 && hasFilterGroups.value) {
+    addFilter()
+  }
+
+  query.value.page = 1
+  saveFiltersToStorage()
+  fetch()
+}
+
+const clearQuickFilters = (columnsToReplace = []) => {
+  applyQuickFilters([], columnsToReplace)
+}
+
 // Get current params for export
 const getCurrentParams = () => {
   return buildQuery()
@@ -821,6 +858,8 @@ defineExpose({
   setData,
   setAllData,
   getCurrentParams,
+  applyQuickFilters,
+  clearQuickFilters,
   collection,
   query,
   allData

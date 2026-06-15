@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Services\AuthorizedCompanies;
 use App\Support\Filterable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
@@ -21,11 +22,13 @@ use Illuminate\Database\Eloquent\Model;
     'status',
     'created_by',
     'updated_by',
-    'assign_to',
+    'company_id',
+    'task_type_id',
+    'social_media',
 ])]
 class Task extends Model
 {
-    use Filterable;
+    use AuthorizedCompanies, Filterable;
 
     protected $sortable = [
         'name',
@@ -45,7 +48,9 @@ class Task extends Model
         'start_date',
         'end_date',
         'expected_end_date',
-        'assign_to',
+        'assignees.id',
+        'company_id',
+        'task_type_id',
         'created_by',
         'created_at',
         'updated_at',
@@ -70,9 +75,19 @@ class Task extends Model
         return $this->belongsTo(User::class, 'updated_by');
     }
 
-    public function assignee()
+    public function assignees()
     {
-        return $this->belongsTo(User::class, 'assign_to');
+        return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
+    public function company()
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    public function taskType()
+    {
+        return $this->belongsTo(TaskType::class);
     }
 
     public function comments()
@@ -86,10 +101,16 @@ class Task extends Model
             return true;
         }
 
+        $authorizedIds = $this->authorizedCompanyIds($user);
+
+        if ($this->company_id && ! in_array($this->company_id, $authorizedIds, true)) {
+            return false;
+        }
+
         $treeIds = $user->fullTreeIds();
 
         return in_array($this->created_by, $treeIds, true)
-            || in_array($this->assign_to, $treeIds, true);
+            || $this->assignees()->whereIn('users.id', $treeIds)->exists();
     }
 
     public function getTaskNumberAttribute(): string
@@ -102,6 +123,7 @@ class Task extends Model
         return [
             'priority' => TaskPriority::class,
             'status' => TaskStatus::class,
+            'social_media' => 'array',
         ];
     }
 }

@@ -244,6 +244,26 @@
                                 </dd>
                             </div>
                         </dl>
+
+                        <div v-if="activeSocialMedia.length" class="mt-6">
+                            <p class="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500">Social Media</p>
+                            <div class="space-y-2">
+                                <label
+                                    v-for="item in activeSocialMedia"
+                                    :key="item.id"
+                                    class="flex items-center gap-2 text-sm text-gray-700"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        class="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
+                                        :checked="isSocialMediaChecked(item.id)"
+                                        :disabled="!canUpdateSocialMedia || isUpdatingSocialMedia || model.status === 'completed'" 
+                                        @change="onSocialMediaToggle(item, $event)"
+                                    />
+                                    <span>{{ item.name }}</span>
+                                </label>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="border-t border-gray-200 px-5 py-3 text-[11px] leading-relaxed text-gray-400">
@@ -346,11 +366,13 @@ const currentUserName = computed(() => authStore.user?.name || '')
 
 const canComment = computed(() => can('task', 'comment') || can('task', 'update'))
 const canChangeStatus = computed(() => can('task', 'change-status') || can('task', 'update'))
+const canUpdateSocialMedia = computed(() => can('task', 'update'))
 
 const {
     model,
     loading,
     comments,
+    activeSocialMedia,
     imageAttachments,
     otherAttachments,
     selectedStatus,
@@ -363,10 +385,13 @@ const {
     commentErrors,
     isSubmittingComment,
     isUpdatingStatus,
+    isUpdatingSocialMedia,
     loadTask,
     handleStatusChange,
     cancelCompleteModal,
     submitComplete,
+    isSocialMediaChecked,
+    toggleSocialMedia,
     submitComment,
 } = useTaskDetail()
 
@@ -374,13 +399,23 @@ const acceptedFileTypes = ACCEPTED_ATTACHMENT_TYPES
 
 const timelineComments = computed(() => [...(comments.value || [])].reverse())
 
+const formatAssignees = (assignees) => {
+    if (!Array.isArray(assignees) || assignees.length === 0) {
+        return 'Unassigned'
+    }
+
+    return assignees.map((assignee) => assignee.name).join(', ')
+}
+
 const detailRows = computed(() => {
     if (!model.value) {
         return []
     }
 
     return [
-        { label: 'Assignee', value: model.value.assignee?.name || 'Unassigned' },
+        { label: 'Company', value: model.value.company?.name || '-' },
+        { label: 'Task Type', value: model.value.task_type?.name || '-' },
+        { label: 'Assignees', value: formatAssignees(model.value.assignees) },
         {
             label: 'Priority',
             value: model.value.priority || '-',
@@ -417,6 +452,18 @@ const onStatusChange = async () => {
         }
     } catch {
         // handled in composable
+    }
+}
+
+const onSocialMediaToggle = async (item, event) => {
+    try {
+        const updated = await toggleSocialMedia(props.taskId, item, event.target.checked)
+
+        if (updated) {
+            emit('updated', updated)
+        }
+    } catch {
+        event.target.checked = isSocialMediaChecked(item.id)
     }
 }
 

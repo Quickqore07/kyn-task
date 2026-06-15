@@ -50,6 +50,18 @@
                     <span v-else class="text-gray-400">-</span>
                 </Label>
                 <Label label="Parent" :value="model.parent?.name" />
+                <Label label="Company Access">
+                    <span v-if="model.companies?.length" class="flex flex-wrap gap-1">
+                        <span
+                            v-for="company in model.companies"
+                            :key="company.id"
+                            class="inline-flex items-center rounded-full bg-primary-50 px-3 py-1 text-xs font-medium text-primary-700"
+                        >
+                            {{ company.name }}
+                        </span>
+                    </span>
+                    <span v-else class="text-gray-400">-</span>
+                </Label>
                 <Label label="Created At" :value="formatDate(model.created_at)" />
                 <Label label="Updated At" :value="formatDate(model.updated_at)" />
             </div>

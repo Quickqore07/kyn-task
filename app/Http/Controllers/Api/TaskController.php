@@ -6,9 +6,13 @@ use App\Exports\TasksExport;
 use App\Http\Controllers\Controller;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Models\Company;
+use App\Models\SocialMedia;
 use App\Models\Task;
 use App\Models\TaskComment;
+use App\Models\TaskType;
 use App\Models\User;
+use App\Services\AuthorizedCompanies;
 use App\Services\FileUploadService;
 use App\Services\Permission;
 use App\Services\TaskActivityService;
@@ -21,6 +25,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class TaskController extends Controller
 {
+    use AuthorizedCompanies;
+
     private const IMAGE_FIELDS = ['image_1', 'image_2', 'image_3'];
 
     public function __construct(
@@ -59,7 +65,7 @@ class TaskController extends Controller
         abort_unless(Permission::can($request->user(), 'task', 'create'), 403);
 
         return response()->json([
-            'form' => $this->formData(),
+            'form' => $this->formData($request->user()),
         ]);
     }
 
@@ -67,7 +73,9 @@ class TaskController extends Controller
     {
         abort_unless(Permission::can($request->user(), 'task', 'create'), 403);
 
-        $validated = $this->validateTask($request);
+        $validated = $this->validateTask($request, $request->user());
+        $assigneeIds = array_map('intval', $validated['assign_to'] ?? []);
+        unset($validated['assign_to']);
 
         $payload = [
             ...$validated,
@@ -78,7 +86,8 @@ class TaskController extends Controller
         $payload = $this->handleImageUploads($request, $payload);
 
         $task = Task::query()->create($payload);
-        $task->load(['creator:id,name', 'updater:id,name', 'assignee:id,name']);
+        $task->assignees()->sync($assigneeIds);
+        $task->load(['creator:id,name', 'updater:id,name', 'assignees:id,name']);
 
         $this->taskActivityService->logCreation($task, $request->user());
 
@@ -88,20 +97,69 @@ class TaskController extends Controller
         ], 201);
     }
 
-    public function show(Request $request, Task $task): JsonResponse
+    public function show(Request $request, $id): JsonResponse
     {
         abort_unless(Permission::can($request->user(), 'task', 'show'), 403);
+        $task = Task::query()->findOrFail($id);
         abort_unless($task->isAccessibleBy($request->user()), 403);
 
         $task->load([
             'creator:id,name',
             'updater:id,name',
-            'assignee:id,name',
+            'assignees:id,name',
             'comments' => fn ($query) => $query->with('creator:id,name')->orderBy('created_at'),
+            'company:id,name',
+            'taskType:id,name',
         ]);
 
         return response()->json([
             'model' => $this->transformTask($task, includeComments: true),
+        ]);
+    }
+
+    public function updateSocialMedia(Request $request, $id): JsonResponse
+    {
+        abort_unless(Permission::can($request->user(), 'task', 'update'), 403);
+        $task = Task::query()->findOrFail($id);
+        abort_unless($task->isAccessibleBy($request->user()), 403);
+
+        $validated = $request->validate([
+            'social_media_id' => ['required', 'integer', Rule::exists('social_media', 'id')],
+            'value' => ['required', 'boolean'],
+        ]);
+
+        $socialMedia = SocialMedia::query()->findOrFail($validated['social_media_id']);
+
+        abort_unless($socialMedia->active, 422, 'Social media is not active.');
+
+        $current = $task->social_media ?? [];
+        $key = (string) $validated['social_media_id'];
+        $newValue = $validated['value'] ? 1 : 0;
+        $previousValue = (int) ($current[$key] ?? 0);
+
+        $current[$key] = $newValue;
+
+        $task->update([
+            'social_media' => $current,
+            'updated_by' => $request->user()->id,
+        ]);
+
+        if ($previousValue !== $newValue) {
+            $this->taskActivityService->logSocialMediaChange($task, $request->user(), $socialMedia->name, $newValue);
+        }
+
+        $task->load([
+            'creator:id,name',
+            'updater:id,name',
+            'assignees:id,name',
+            'comments' => fn ($query) => $query->with('creator:id,name')->orderBy('created_at'),
+            'company:id,name',
+            'taskType:id,name',
+        ]);
+
+        return response()->json([
+            'model' => $this->transformTask($task, includeComments: true),
+            'message' => 'Social media updated successfully.',
         ]);
     }
 
@@ -150,7 +208,7 @@ class TaskController extends Controller
         $task->load([
             'creator:id,name',
             'updater:id,name',
-            'assignee:id,name',
+            'assignees:id,name',
             'comments' => fn ($query) => $query->with('creator:id,name')->orderBy('created_at'),
         ]);
 
@@ -163,12 +221,13 @@ class TaskController extends Controller
     public function edit(Request $request, Task $task): JsonResponse
     {
         abort_unless(Permission::can($request->user(), 'task', 'update'), 403);
+        abort_unless($task->isAccessibleBy($request->user()), 403);
 
-        $task->load(['creator:id,name', 'updater:id,name', 'assignee:id,name']);
+        $task->load(['creator:id,name', 'updater:id,name', 'assignees:id,name', 'company:id,name', 'taskType:id,name']);
 
         return response()->json([
             'form' => [
-                ...$this->formData(),
+                ...$this->formData($request->user()),
                 'name' => $task->name,
                 'description' => $task->description,
                 'start_date' => $task->start_date,
@@ -176,8 +235,12 @@ class TaskController extends Controller
                 'expected_end_date' => $task->expected_end_date,
                 'priority' => $task->priority?->value,
                 'status' => $task->status?->value,
-                'assign_to' => $task->assign_to,
-                'assignee' => $task->assignee,
+                'assign_to' => $task->assignees->pluck('id')->all(),
+                'assignees' => $task->assignees,
+                'company_id' => $task->company_id,
+                'company' => $task->company,
+                'task_type_id' => $task->task_type_id,
+                'task_type' => $task->taskType,
                 'image_1' => $task->image_1,
                 'image_2' => $task->image_2,
                 'image_3' => $task->image_3,
@@ -192,7 +255,9 @@ class TaskController extends Controller
     {
         abort_unless(Permission::can($request->user(), 'task', 'update'), 403);
 
-        $validated = $this->validateTask($request);
+        $validated = $this->validateTask($request, $request->user());
+        $assigneeIds = array_map('intval', $validated['assign_to'] ?? []);
+        unset($validated['assign_to']);
 
         $original = $task->only([
             'name',
@@ -202,8 +267,10 @@ class TaskController extends Controller
             'expected_end_date',
             'priority',
             'status',
-            'assign_to',
+            'task_type_id',
         ]);
+
+        $originalAssigneeIds = array_map('intval', $task->assignees()->pluck('users.id')->all());
 
         $payload = [
             ...$validated,
@@ -213,8 +280,10 @@ class TaskController extends Controller
         $payload = $this->handleImageUploads($request, $payload, $task);
 
         $task->update($payload);
+        $task->assignees()->sync($assigneeIds);
         $this->taskActivityService->logChanges($task, $request->user(), $original, $payload, $request);
-        $task->load(['creator:id,name', 'updater:id,name', 'assignee:id,name']);
+        $this->taskActivityService->logAssigneeChanges($task, $request->user(), $originalAssigneeIds, $assigneeIds);
+        $task->load(['creator:id,name', 'updater:id,name', 'assignees:id,name']);
 
         return response()->json([
             'id' => $task->id,
@@ -230,7 +299,9 @@ class TaskController extends Controller
             ->with([
                 'creator:id,name',
                 'updater:id,name',
-                'assignee:id,name',
+                'assignees:id,name',
+                'company:id,name',
+                'taskType:id,name',
             ])
             ->where(function ($query) use ($user) {
                 if ($user->role->name == 'Super Admin') {
@@ -238,7 +309,10 @@ class TaskController extends Controller
                 }
 
                 $query->whereIn('created_by', $user->fullTreeIds())
-                    ->orWhereIn('assign_to', $user->fullTreeIds());
+                    ->orWhereHas('assignees', fn ($assigneeQuery) => $assigneeQuery->whereIn('users.id', $user->fullTreeIds()));
+            })
+            ->when($user->role->name !== 'Super Admin', function ($query) use ($user) {
+                $this->scopeAuthorizedCompanies($query, $user);
             })
             ->select([
                 'id',
@@ -254,14 +328,18 @@ class TaskController extends Controller
                 'status',
                 'created_by',
                 'updated_by',
-                'assign_to',
+                'company_id',
+                'task_type_id',
+                'social_media',
                 'created_at',
                 'updated_at',
             ]);
     }
 
-    private function validateTask(Request $request): array
+    private function validateTask(Request $request, User $user): array
     {
+        $authorizedIds = $this->authorizedCompanyIds($user);
+
         return $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
@@ -270,7 +348,14 @@ class TaskController extends Controller
             'expected_end_date' => ['nullable', 'date'],
             'priority' => ['required', Rule::enum(TaskPriority::class)],
             'status' => ['required', Rule::enum(TaskStatus::class)],
-            'assign_to' => ['nullable', Rule::exists('users', 'id')],
+            'assign_to' => ['nullable', 'array'],
+            'assign_to.*' => ['integer', Rule::exists('users', 'id')],
+            'company_id' => [
+                'required',
+                Rule::exists('companies', 'id'),
+                Rule::in($authorizedIds),
+            ],
+            'task_type_id' => ['nullable', 'integer', Rule::exists('task_types', 'id')],
             'image_1' => ['nullable', 'file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,doc,docx,xls,xlsx,txt,zip'],
             'image_2' => ['nullable', 'file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,doc,docx,xls,xlsx,txt,zip'],
             'image_3' => ['nullable', 'file', 'max:10240', 'mimes:jpg,jpeg,png,gif,webp,pdf,doc,docx,xls,xlsx,txt,zip'],
@@ -325,13 +410,27 @@ class TaskController extends Controller
                 'created_at' => $comment->created_at,
                 'updated_at' => $comment->updated_at,
             ])->values()->all();
+
+            $data['active_social_media'] = $this->activeSocialMedia();
         }
 
         return $data;
     }
 
-    private function formData(): array
+    private function activeSocialMedia(): array
     {
+        return SocialMedia::query()
+            ->where('active', true)
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->values()
+            ->all();
+    }
+
+    private function formData(User $user): array
+    {
+        $companyIds = $this->authorizedCompanyIds($user);
+
         return [
             'name' => '',
             'description' => '',
@@ -340,8 +439,12 @@ class TaskController extends Controller
             'expected_end_date' => '',
             'priority' => TaskPriority::Medium->value,
             'status' => TaskStatus::Pending->value,
-            'assign_to' => '',
-            'assignee' => null,
+            'assign_to' => [],
+            'assignees' => [],
+            'company_id' => '',
+            'company' => null,
+            'task_type_id' => '',
+            'task_type' => null,
             'image_1' => null,
             'image_2' => null,
             'image_3' => null,
@@ -354,6 +457,11 @@ class TaskController extends Controller
                 'label' => $status->label(),
             ])->values()->all(),
             'users' => User::query()->orderBy('name')->get(['id', 'name']),
+            'companies' => Company::query()
+                ->whereIn('id', $companyIds)
+                ->where('active', true)
+                ->orderBy('name')
+                ->get(['id', 'name']),
         ];
     }
 }

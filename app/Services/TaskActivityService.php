@@ -6,6 +6,7 @@ use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Models\Task;
 use App\Models\TaskComment;
+use App\Models\TaskType;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -19,17 +20,17 @@ class TaskActivityService
         'expected_end_date',
         'priority',
         'status',
-        'assign_to',
+        'task_type_id',
     ];
 
     private const IMAGE_FIELDS = ['image_1', 'image_2', 'image_3'];
 
-    public function log(Task $task, int $userId, string $message): TaskComment
+    public function log(Task $task, int $userId, string $message, ?string $type = 'activity'): TaskComment
     {
         return TaskComment::query()->create([
             'task_id' => $task->id,
             'comment' => $message,
-            'type' => 'activity',
+            'type' => $type,
             'created_by' => $userId,
         ]);
     }
@@ -38,9 +39,23 @@ class TaskActivityService
     {
         $this->log($task, $user->id, 'Task created.');
 
-        if ($task->assign_to) {
-            $assigneeName = $this->userName($task->assign_to);
-            $this->log($task, $user->id, "Task assigned to {$assigneeName}.");
+        if ($task->relationLoaded('assignees') && $task->assignees->isNotEmpty()) {
+            $names = $task->assignees->pluck('name')->join(', ');
+            $this->log($task, $user->id, "Task assigned to {$names}.");
+        }
+    }
+
+    public function logAssigneeChanges(Task $task, User $user, array $oldAssigneeIds, array $newAssigneeIds): void
+    {
+        $added = array_diff($newAssigneeIds, $oldAssigneeIds);
+        $removed = array_diff($oldAssigneeIds, $newAssigneeIds);
+
+        foreach ($added as $id) {
+            $this->log($task, $user->id, 'Task assigned to '.$this->userName((int) $id).'.');
+        }
+
+        foreach ($removed as $id) {
+            $this->log($task, $user->id, 'Task unassigned from '.$this->userName((int) $id).'.');
         }
     }
 
@@ -62,7 +77,7 @@ class TaskActivityService
                 'expected_end_date' => $this->dateChangeMessage('Expected end date', $oldValue, $newValue),
                 'priority' => 'Priority changed from '.$this->formatPriority($oldValue).' to '.$this->formatPriority($newValue).'.',
                 'status' => 'Status changed from '.$this->formatStatus($oldValue).' to '.$this->formatStatus($newValue).'.',
-                'assign_to' => $this->assignChangeMessage($oldValue, $newValue),
+                'task_type_id' => 'Task type changed from '.$this->taskTypeName($oldValue).' to '.$this->taskTypeName($newValue).'.',
                 default => null,
             };
 
@@ -80,6 +95,15 @@ class TaskActivityService
         }
     }
 
+    public function logSocialMediaChange(Task $task, User $user, string $name, int $value): void
+    {
+        $message = $value === 1
+            ? "Social media \"{$name}\" marked."
+            : "Social media \"{$name}\" unmarked.";
+
+        $this->log($task, $user->id, $message, 'comment');
+    }
+
     public function logStatusChange(Task $task, User $user, TaskStatus $from, TaskStatus $to): void
     {
         if ($from === $to) {
@@ -91,19 +115,6 @@ class TaskActivityService
             $user->id,
             'Status changed from '.$from->label().' to '.$to->label().'.',
         );
-    }
-
-    private function assignChangeMessage(?string $oldAssigneeId, ?string $newAssigneeId): string
-    {
-        if ($oldAssigneeId === null && $newAssigneeId !== null) {
-            return 'Task assigned to '.$this->userName((int) $newAssigneeId).'.';
-        }
-
-        if ($oldAssigneeId !== null && $newAssigneeId === null) {
-            return 'Task unassigned from '.$this->userName((int) $oldAssigneeId).'.';
-        }
-
-        return 'Task reassigned from '.$this->userName((int) $oldAssigneeId).' to '.$this->userName((int) $newAssigneeId).'.';
     }
 
     private function dateChangeMessage(string $label, ?string $oldValue, ?string $newValue): string
@@ -148,5 +159,14 @@ class TaskActivityService
         }
 
         return TaskStatus::tryFrom($value)?->label() ?? $value;
+    }
+
+    private function taskTypeName(?string $value): string
+    {
+        if ($value === null) {
+            return 'none';
+        }
+
+        return TaskType::query()->whereKey((int) $value)->value('name') ?? 'Unknown';
     }
 }

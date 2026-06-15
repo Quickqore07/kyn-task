@@ -5,7 +5,6 @@
             title="Tasks"
             url="tasks"
             :sortable="sortableColumns"
-            :filter-groups="filterGroups"
             :show-search="true"
             @update:collection="handleCollectionUpdate"
         >
@@ -41,6 +40,8 @@
                     <Th>Name</Th>
                     <Th>Priority</Th>
                     <Th>Status</Th>
+                    <Th>Task Type</Th>
+                    <Th>Company</Th>
                     <Th>Assigned To</Th>
                     <Th>Start Date</Th>
                     <Th>End Date</Th>
@@ -81,7 +82,9 @@
                             {{ formatStatus(item.status) }}
                         </span>
                     </Td>
-                    <Td color="secondary">{{ item.assignee?.name || '-' }}</Td>
+                    <Td color="secondary">{{ item.task_type?.name || '-' }}</Td>
+                    <Td color="secondary">{{ item.company?.name || '-' }}</Td>
+                    <Td color="secondary">{{ formatAssignees(item.assignees) }}</Td>
                     <Td color="secondary">{{ formatDate(item.start_date) }}</Td>
                     <Td color="secondary">{{ formatDate(item.end_date) }}</Td>
                     <Td color="secondary">{{ formatDate(item.expected_end_date) }}</Td>
@@ -124,6 +127,13 @@
                     </Td>
                 </tr>
             </template>
+ 
+            <template #advanced-filters>
+                <TaskAdvancedFilters
+                    @apply="handleAdvancedFiltersApply"
+                    @clear="handleAdvancedFiltersClear"
+                />
+            </template>
         </Filterable>
 
         <TaskDetailModal
@@ -145,6 +155,7 @@
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import Filterable from '@/components/filterable.vue'
+import TaskAdvancedFilters from '@/components/tasks/task-advanced-filters.vue'
 import TaskDetailModal from '@/components/tasks/task-detail-modal.vue'
 import TaskCommentModal from '@/components/tasks/task-comment-modal.vue'
 import { useIndexable } from '@/composables/useIndexable'
@@ -176,6 +187,14 @@ const commentModalOpen = ref(false)
 const commentTaskId = ref(null)
 const commentTaskName = ref('')
 
+const formatAssignees = (assignees) => {
+    if (!Array.isArray(assignees) || assignees.length === 0) {
+        return '-'
+    }
+
+    return assignees.map((assignee) => assignee.name).join(', ')
+}
+
 const sortableColumns = [
     { value: 'created_at', label: 'Created At' },
     { value: 'name', label: 'Name' },
@@ -184,75 +203,6 @@ const sortableColumns = [
     { value: 'start_date', label: 'Start Date' },
     { value: 'end_date', label: 'End Date' },
     { value: 'expected_end_date', label: 'Expected End Date' },
-]
-
-const filterGroups = [
-    {
-        title: 'Basic Information',
-        filters: [
-            {
-                name: 'name',
-                title: 'Name',
-                type: 'string',
-                placeholder: 'Enter task name',
-            },
-            {
-                name: 'description',
-                title: 'Description',
-                type: 'string',
-                placeholder: 'Enter description',
-            },
-            {
-                name: 'priority',
-                title: 'Priority',
-                type: 'string',
-                placeholder: 'low, medium, high, critical',
-            },
-            {
-                name: 'status',
-                title: 'Status',
-                type: 'string',
-                placeholder: 'pending, in_progress, completed, on_hold, cancelled',
-            },
-            {
-                name: 'assign_to',
-                title: 'Assigned To',
-                type: 'lookup_only',
-                placeholder: 'Enter user name',
-                resource: 'users',
-                column: 'name',
-            },
-        ],
-    },
-    {
-        title: 'Dates',
-        filters: [
-            {
-                name: 'start_date',
-                title: 'Start Date',
-                type: 'date',
-                placeholder: 'Select date',
-            },
-            {
-                name: 'end_date',
-                title: 'End Date',
-                type: 'date',
-                placeholder: 'Select date',
-            },
-            {
-                name: 'expected_end_date',
-                title: 'Expected End Date',
-                type: 'date',
-                placeholder: 'Select date',
-            },
-            {
-                name: 'created_at',
-                title: 'Created At',
-                type: 'datetime',
-                placeholder: 'Select date',
-            },
-        ],
-    },
 ]
 
 const openTaskModal = (item) => {
@@ -272,6 +222,14 @@ const handleTaskUpdated = () => {
 }
 
 const handleCollectionUpdate = () => {}
+
+const handleAdvancedFiltersApply = ({ filters, columns }) => {
+    filterableRef.value?.applyQuickFilters(filters, columns)
+}
+
+const handleAdvancedFiltersClear = ({ columns }) => {
+    filterableRef.value?.clearQuickFilters(columns)
+}
 
 const exportTasks = async () => {
     const params = filterableRef.value?.getCurrentParams()

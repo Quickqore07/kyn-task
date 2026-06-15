@@ -70,11 +70,29 @@
                     />
 
                     <DynamicDropdown
-                        v-model="form.assignee"
+                        v-model="form.company"
+                        label="Company"
+                        resource="companies"
+                        placeholder="Select company"
+                        :required="true"
+                        :remove-null-option="true"
+                        :error="errors.company_id ? errors.company_id[0] : null"
+                    />
+
+                    <DynamicDropdown
+                        v-model="form.task_type"
+                        label="Task Type"
+                        resource="task-types"
+                        placeholder="Select task type"
+                        :error="errors.task_type_id ? errors.task_type_id[0] : null"
+                    />
+
+                    <DynamicDropdown
+                        v-model="form.assignees"
                         label="Assign To"
                         resource="users"
                         placeholder="Unassigned"
-                        :removable="true"
+                        :multiple="true"
                         :error="errors.assign_to ? errors.assign_to[0] : null"
                     />
                 </div>
@@ -105,7 +123,7 @@
                                 rel="noopener noreferrer"
                                 class="truncate text-primary hover:underline"
                             >
-                                {{ attachmentField.fileName }}
+                                {{ renderAttachmentName(attachmentField) }}
                             </a>
                             <span v-else class="truncate">{{ attachmentField.fileName }}</span>
                         </div>
@@ -165,11 +183,29 @@ const resource = route.meta?.resource || 'tasks'
 const { form, errors, isSaving, show, mode, cancel, setData, access } = useFormable(resource, 'tasks', 'task')
 
 watch(
-    () => form.value.assignee,
-    (assignee) => {
-        form.value.assign_to = assignee?.id || ''
+    () => form.value.company,
+    (company) => {
+        form.value.company_id = company?.id || ''
     },
     { immediate: true },
+)
+
+watch(
+    () => form.value.task_type,
+    (taskType) => {
+        form.value.task_type_id = taskType?.id || ''
+    },
+    { immediate: true },
+)
+
+watch(
+    () => form.value.assignees,
+    (assignees) => {
+        form.value.assign_to = Array.isArray(assignees)
+            ? assignees.map((user) => user.id)
+            : []
+    },
+    { immediate: true, deep: true },
 )
 
 const acceptedFileTypes = ACCEPTED_ATTACHMENT_TYPES
@@ -226,6 +262,15 @@ const attachmentFields = computed(() =>
     }),
 )
 
+const renderAttachmentName = (attachment) => {
+    let arr = attachment.fileName.split('_')
+    if(arr.length > 1) {
+        arr.shift()
+        return arr.join('_')
+    }
+    return arr[0]
+}
+
 const handleAttachmentChange = (field, event) => {
     const file = event.target.files?.[0] || null
     attachmentFiles.value[field] = file
@@ -247,7 +292,11 @@ const buildFormData = () => {
     data.append('expected_end_date', form.value.expected_end_date || '')
     data.append('priority', form.value.priority)
     data.append('status', form.value.status)
-    data.append('assign_to', form.value.assign_to || '')
+    for (const assigneeId of form.value.assign_to || []) {
+        data.append('assign_to[]', assigneeId)
+    }
+    data.append('company_id', form.value.company_id || '')
+    data.append('task_type_id', form.value.task_type_id || '')
 
     for (const field of ['image_1', 'image_2', 'image_3']) {
         if (attachmentFiles.value[field]) {

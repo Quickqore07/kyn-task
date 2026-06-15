@@ -35,22 +35,42 @@ const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribut
 
 const pageTitle = computed(() => route.meta.title ?? 'Dashboard');
 
-const navLinks = computed(() => {
-    const links = [];
+const navGroups = computed(() => {
+    const menuLinks = [];
 
     if (can('user', 'index')) {
-        links.push({ name: 'users', label: 'Users', to: { name: 'users' }, icon: 'user' });
+        menuLinks.push({ name: 'users', label: 'Users', to: { name: 'users' }, icon: 'user' });
     }
 
     if (can('role', 'index')) {
-        links.push({ name: 'roles', label: 'Roles', to: { name: 'roles' }, icon: 'lock' });
+        menuLinks.push({ name: 'roles', label: 'Roles', to: { name: 'roles' }, icon: 'lock' });
     }
 
     if (can('task', 'index')) {
-        links.push({ name: 'tasks', label: 'Tasks', to: { name: 'tasks' }, icon: 'clipboard' });
+        menuLinks.push({ name: 'tasks', label: 'Tasks', to: { name: 'tasks' }, icon: 'clipboard' });
     }
 
-    return links;
+    const settingsLinks = [];
+
+    if (can('company', 'index')) {
+        settingsLinks.push({ name: 'companies', label: 'Company', to: { name: 'companies' }, icon: 'building' });
+    }
+
+    if (can('social_media', 'index')) {
+        settingsLinks.push({ name: 'social-media', label: 'Social Media', to: { name: 'social-media' }, icon: 'share' });
+    }
+
+    if (can('task_type', 'index')) {
+        settingsLinks.push({ name: 'task-types', label: 'Task Types', to: { name: 'task-types' }, icon: 'clipboard' });
+    }
+
+    const groups = [{ label: 'Menu', links: menuLinks }];
+
+    if (settingsLinks.length) {
+        groups.push({ label: 'Settings', links: settingsLinks });
+    }
+
+    return groups;
 });
 
 const isLinkActive = (link) => route.name === link.name || route.meta.parent === link.name;
@@ -118,31 +138,34 @@ const toggleMobileSidebar = () => {
             </button>
 
             <div class="flex-1 overflow-x-hidden overflow-y-auto py-3">
-                <p
-                    v-show="!sidebarCollapsed"
-                    class="mb-2 px-4 text-[10px] font-semibold uppercase tracking-widest text-gray-600"
-                >
-                    Menu
-                </p>
-
-                <nav class="flex flex-col gap-0.5 px-2">
-                    <router-link
-                        v-for="link in navLinks"
-                        :key="link.name"
-                        :to="link.to"
-                        :title="sidebarCollapsed ? link.label : undefined"
-                        class="flex items-center gap-3 rounded-lg py-2.5 text-sm transition-colors"
-                        :class="[
-                            sidebarCollapsed ? 'justify-center px-2' : 'px-3',
-                            isLinkActive(link)
-                                ? 'bg-gray-800 font-medium !text-white'
-                                : 'text-gray-400 hover:bg-gray-800/60 hover:text-gray-200',
-                        ]"
+                <template v-for="group in navGroups" :key="group.label">
+                    <p
+                        v-show="!sidebarCollapsed"
+                        class="mb-2 px-4 text-[10px] font-semibold uppercase tracking-widest text-gray-600"
+                        :class="group.label === 'Settings' ? '!mt-4' : ''"
                     >
-                        <SvgIcon :name="link.icon" size="sm" class="shrink-0" />
-                        <span v-show="!sidebarCollapsed">{{ link.label }}</span>
-                    </router-link>
-                </nav>
+                        {{ group.label }}
+                    </p>
+
+                    <nav class="flex flex-col gap-0.5 px-2">
+                        <router-link
+                            v-for="link in group.links"
+                            :key="link.name"
+                            :to="link.to"
+                            :title="sidebarCollapsed ? link.label : undefined"
+                            class="flex items-center gap-3 rounded-lg py-2.5 text-sm transition-colors"
+                            :class="[
+                                sidebarCollapsed ? 'justify-center px-2' : 'px-3',
+                                isLinkActive(link)
+                                    ? 'bg-gray-800 font-medium !text-white'
+                                    : 'text-gray-400 hover:bg-gray-800/60 hover:text-gray-200',
+                            ]"
+                        >
+                            <SvgIcon :name="link.icon" size="sm" class="shrink-0" />
+                            <span v-show="!sidebarCollapsed">{{ link.label }}</span>
+                        </router-link>
+                    </nav>
+                </template>
             </div>
 
             <div

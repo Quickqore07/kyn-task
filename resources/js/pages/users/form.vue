@@ -58,8 +58,16 @@
                         :error="errors.parent_id ? errors.parent_id[0] : null"
                     />
 
+                    <DynamicDropdown
+                        v-model="form.companies"
+                        label="Company Access"
+                        resource="companies"
+                        placeholder="Select companies"
+                        :multiple="true"
+                        :error="errors.company_access ? errors.company_access[0] : null"
+                    />
+
                     <Input
-                        v-model="form.password"
                         label="Password"
                         type="text"
                         :placeholder="mode === 'edit' ? 'Leave blank to keep current password' : 'Enter password'"
@@ -132,6 +140,16 @@ watch(
     { immediate: true },
 )
 
+watch(
+    () => form.value.companies,
+    (companies) => {
+        form.value.company_access = Array.isArray(companies)
+            ? companies.map((company) => company.id)
+            : []
+    },
+    { immediate: true, deep: true },
+)
+
 const handleSave = () => {
     save({
         name: form.value.name,
@@ -139,6 +157,7 @@ const handleSave = () => {
         email: form.value.email,
         role_id: form.value.role_id,
         parent_id: form.value.parent_id,
+        company_access: form.value.company_access,
         password: form.value.password || undefined,
     })
 }

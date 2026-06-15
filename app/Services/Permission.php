@@ -40,6 +40,36 @@ class Permission
                     'comment' => 0,
                 ],
             ],
+            [
+                'name' => 'company',
+                'actions' => [
+                    'index' => 0,
+                    'create' => 0,
+                    'show' => 0,
+                    'update' => 0,
+                    'delete' => 0,
+                ],
+            ],
+            [
+                'name' => 'social_media',
+                'actions' => [
+                    'index' => 0,
+                    'create' => 0,
+                    'show' => 0,
+                    'update' => 0,
+                    'delete' => 0,
+                ],
+            ],
+            [
+                'name' => 'task_type',
+                'actions' => [
+                    'index' => 0,
+                    'create' => 0,
+                    'show' => 0,
+                    'update' => 0,
+                    'delete' => 0,
+                ],
+            ],
         ];
     }
 

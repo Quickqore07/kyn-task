@@ -4,6 +4,9 @@ import DashboardPage from '../pages/DashboardPage.vue';
 import user from './user';
 import role from './role';
 import task from './task';
+import company from './company';
+import socialMedia from './social-media';
+import taskType from './task-type';
 
 const routes = [
     {
@@ -20,6 +23,9 @@ const routes = [
            ...user,
            ...role,
            ...task,
+           ...company,
+           ...socialMedia,
+           ...taskType,
         ],
     },
 ];

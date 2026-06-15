@@ -22,8 +22,10 @@ export function useTaskDetail(taskId) {
     const commentErrors = ref({})
     const isSubmittingComment = ref(false)
     const isUpdatingStatus = ref(false)
+    const isUpdatingSocialMedia = ref(false)
 
     const comments = computed(() => model.value?.comments || [])
+    const activeSocialMedia = computed(() => model.value?.active_social_media || [])
 
     const imageAttachments = computed(() =>
         ['image_1', 'image_2', 'image_3'].map((key, index) => {
@@ -147,6 +149,33 @@ export function useTaskDetail(taskId) {
         return updateStatus(id, 'completed', completeComment.value, completeFile.value)
     }
 
+    const isSocialMediaChecked = (socialMediaId) => {
+        const values = model.value?.social_media || {}
+
+        return Number(values[String(socialMediaId)] ?? values[socialMediaId] ?? 0) === 1
+    }
+
+    const toggleSocialMedia = async (id, socialMediaItem, checked) => {
+        isUpdatingSocialMedia.value = true
+
+        try {
+            const res = await api.patch(`tasks/${id}/social-media`, {
+                social_media_id: socialMediaItem.id,
+                value: checked ? 1 : 0,
+            })
+
+            model.value = res.data.model
+            message.success(res.data.message || 'Social media updated successfully.')
+
+            return model.value
+        } catch (error) {
+            message.error(error.response?.data?.message || 'Failed to update social media.')
+            throw error
+        } finally {
+            isUpdatingSocialMedia.value = false
+        }
+    }
+
     const submitComment = async (id) => {
         isSubmittingComment.value = true
         commentErrors.value = {}
@@ -191,6 +220,7 @@ export function useTaskDetail(taskId) {
         newComment.value = ''
         commentFile.value = null
         commentErrors.value = {}
+        isUpdatingSocialMedia.value = false
     }
 
     return {
@@ -198,6 +228,7 @@ export function useTaskDetail(taskId) {
         loading,
         access,
         comments,
+        activeSocialMedia,
         imageAttachments,
         otherAttachments,
         selectedStatus,
@@ -210,10 +241,13 @@ export function useTaskDetail(taskId) {
         commentErrors,
         isSubmittingComment,
         isUpdatingStatus,
+        isUpdatingSocialMedia,
         loadTask,
         handleStatusChange,
         cancelCompleteModal,
         submitComplete,
+        isSocialMediaChecked,
+        toggleSocialMedia,
         submitComment,
         reset,
     }

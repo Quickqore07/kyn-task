@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Company;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Permission;
@@ -19,7 +20,7 @@ class UserController extends Controller
 
         $users = User::query()
             ->with(['role:id,name', 'parent:id,name'])
-            ->select(['id', 'name', 'username', 'email', 'role_id', 'parent_id', 'view_password', 'created_at', 'updated_at'])
+            ->select(['id', 'name', 'username', 'email', 'role_id', 'parent_id', 'company_access', 'view_password', 'created_at', 'updated_at'])
             ->filter();
 
         $users->getCollection()->transform(function (User $user) use ($request) {
@@ -51,11 +52,14 @@ class UserController extends Controller
             'username' => ['required', 'string', 'max:255', 'unique:users,username'],
             'role_id' => ['required', Rule::exists('roles', 'id')],
             'parent_id' => ['nullable', Rule::exists('users', 'id')],
+            'company_access' => ['nullable', 'array'],
+            'company_access.*' => ['integer', Rule::exists('companies', 'id')],
             'password' => ['required', 'string', 'min:6'],
         ]);
 
         $user = User::query()->create([
             ...$validated,
+            'company_access' => $validated['company_access'] ?? [],
             'view_password' => $validated['password'],
         ]);
 
@@ -74,8 +78,16 @@ class UserController extends Controller
         $user->load(['role:id,name', 'parent:id,name']);
         $user->not_deletable = $request->user()->is($user);
 
+        $companyIds = $user->company_access ?? [];
+        $companies = $companyIds
+            ? Company::query()->whereIn('id', $companyIds)->get(['id', 'name'])
+            : collect();
+
         return response()->json([
-            'model' => $user->only(['id', 'name', 'username', 'email', 'role_id', 'parent_id', 'view_password', 'created_at', 'updated_at', 'role', 'parent', 'not_deletable']),
+            'model' => [
+                ...$user->only(['id', 'name', 'username', 'email', 'role_id', 'parent_id', 'company_access', 'view_password', 'created_at', 'updated_at', 'role', 'parent', 'not_deletable']),
+                'companies' => $companies,
+            ],
         ]);
     }
 
@@ -84,6 +96,11 @@ class UserController extends Controller
         abort_unless(Permission::can($request->user(), 'user', 'update'), 403);
 
         $user->load(['role:id,name', 'parent:id,name']);
+
+        $companyIds = $user->company_access ?? [];
+        $companies = $companyIds
+            ? Company::query()->whereIn('id', $companyIds)->get(['id', 'name'])
+            : collect();
 
         return response()->json([
             'form' => [
@@ -95,6 +112,8 @@ class UserController extends Controller
                 'role' => $user->role,
                 'parent_id' => $user->parent_id,
                 'parent' => $user->parent,
+                'company_access' => $companyIds,
+                'companies' => $companies,
                 'password' => '',
             ],
         ]);
@@ -109,15 +128,18 @@ class UserController extends Controller
             'username' => ['required', 'string', 'max:255', Rule::unique('users', 'username')->ignore($user->id)],
             'role_id' => ['required', Rule::exists('roles', 'id')],
             'parent_id' => $this->parentIdRules($user),
+            'company_access' => ['nullable', 'array'],
+            'company_access.*' => ['integer', Rule::exists('companies', 'id')],
             'password' => ['nullable', 'string', 'min:6'],
         ]);
 
         $payload = [
             'name' => $validated['name'],
             'username' => $validated['username'],
-            'email' => $validated['email'],
+            'email' => $validated['email'] ?? null,
             'role_id' => $validated['role_id'],
             'parent_id' => $validated['parent_id'] ?? null,
+            'company_access' => $validated['company_access'] ?? [],
         ];
 
         if (! empty($validated['password'])) {
@@ -213,6 +235,8 @@ class UserController extends Controller
             'role' => null,
             'parent_id' => null,
             'parent' => null,
+            'company_access' => [],
+            'companies' => [],
             'roles' => Role::query()
                 ->where('name', '!=', 'Super Admin')
                 ->orderBy('name')

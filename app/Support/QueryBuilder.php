@@ -23,11 +23,12 @@ class QueryBuilder {
 
         if (strpos($filter['column'], '.') !== false) {
             // nested column
-            list($relation, $relatedColumn) = explode('.', $filter['column']);
+            list($relation, $relatedColumn) = explode('.', $filter['column'], 2);
             $filter['column'] = $relatedColumn;
             $filter['match'] = 'and';
 
             $query->whereHas($relation, function($q) use ($filter) {
+                $filter['column'] = $this->qualifyRelatedColumn($q, $filter['column']);
                 $this->{Str::camel($filter['operator'])}($filter, $q);
             });
         }
@@ -44,6 +45,15 @@ class QueryBuilder {
             // normal column
             $this->{Str::camel($filter['operator'])}($filter, $query);
         }
+    }
+
+    protected function qualifyRelatedColumn($query, $column)
+    {
+        if (str_contains($column, '.')) {
+            return $column;
+        }
+
+        return $query->getModel()->getTable().'.'.$column;
     }
 
     // equal_to:q1
