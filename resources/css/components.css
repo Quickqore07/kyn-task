@@ -1,0 +1,10 @@
+/**
+ * Component Styles - Reusable UI components
+ * Loaded as a separate Vite entry so Tailwind does not tree-shake dynamic classes like .btn-outline
+ */
+@import './variables.css';
+
+select:focus, button:focus, textarea:focus, input:focus {
+    outline: none !important;
+    outline-offset: 0 !important;
+}
